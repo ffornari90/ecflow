@@ -176,6 +176,27 @@ std::vector<Expected> expected_settings() {
          Type::Json,
          std::nullopt,
          Names{std::nullopt, "/ecflow/server/permissions", std::nullopt, std::nullopt}},
+        // In-server OIDC (OpenID Connect) verification of HTTP(S) Bearer tokens
+        {"ecflow.server.oidc.issuer",
+         Type::Text,
+         std::nullopt,
+         Names{std::nullopt, "/ecflow/server/oidc/issuer", "ECF_OIDC_ISSUER", std::nullopt}},
+        {"ecflow.server.oidc.jwks_uri",
+         Type::Text,
+         std::nullopt,
+         Names{std::nullopt, "/ecflow/server/oidc/jwks_uri", "ECF_OIDC_JWKS_URI", std::nullopt}},
+        {"ecflow.server.oidc.audience",
+         Type::Text,
+         std::nullopt,
+         Names{std::nullopt, "/ecflow/server/oidc/audience", "ECF_OIDC_AUDIENCE", std::nullopt}},
+        {"ecflow.server.oidc.username_claim",
+         Type::Text,
+         text("preferred_username"),
+         Names{std::nullopt, "/ecflow/server/oidc/username_claim", "ECF_OIDC_USERNAME_CLAIM", std::nullopt}},
+        {"ecflow.server.oidc.roles_claim",
+         Type::Text,
+         text("realm_access.roles"),
+         Names{std::nullopt, "/ecflow/server/oidc/roles_claim", "ECF_OIDC_ROLES_CLAIM", std::nullopt}},
     };
 }
 

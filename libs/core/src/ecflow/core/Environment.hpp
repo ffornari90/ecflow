@@ -47,6 +47,15 @@ constexpr const char* ECF_LOG             = "ECF_LOG";
 constexpr const char* ECF_PASSWD          = "ECF_PASSWD";
 constexpr const char* ECF_CUSTOM_PASSWD   = "ECF_CUSTOM_PASSWD";
 
+// In-server OIDC (OpenID Connect) verification of HTTP(S) Bearer tokens. When ECF_OIDC_ISSUER and
+// ECF_OIDC_JWKS_URI are both set, the built-in HTTP(S) server verifies the JWT itself (signature against
+// the realm JWKS, plus issuer/expiry/audience) and derives the caller's username from the verified claims.
+constexpr const char* ECF_OIDC_ISSUER         = "ECF_OIDC_ISSUER";
+constexpr const char* ECF_OIDC_JWKS_URI       = "ECF_OIDC_JWKS_URI";
+constexpr const char* ECF_OIDC_AUDIENCE       = "ECF_OIDC_AUDIENCE";
+constexpr const char* ECF_OIDC_USERNAME_CLAIM = "ECF_OIDC_USERNAME_CLAIM";
+constexpr const char* ECF_OIDC_ROLES_CLAIM    = "ECF_OIDC_ROLES_CLAIM";
+
 constexpr const char* ECF_SSL  = "ECF_SSL";
 constexpr const char* ECF_USER = "ECF_USER";
 

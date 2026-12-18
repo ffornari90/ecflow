@@ -44,6 +44,7 @@ This cookbook will provide real examples of using the ecFlow :ref:`python_api`.
    how_to_trigger_a_task_based_on_aviso_notification
    how_to_use_ecFlow_with_http
    how_to_setup_ecFlow_with_https_authentication
+   how_to_delegate_suite_execution_with_oidc_roles
    how_to_log_the_commands_spawned_by_the_server
    how_to_control_access_with_the_permissions_attribute
 

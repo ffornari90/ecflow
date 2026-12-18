@@ -246,6 +246,41 @@ public:
     ecf::AuthorisationService& authorisation() { return authorisation_service_; }
     const ecf::AuthorisationService& authorisation() const { return authorisation_service_; }
 
+    ///
+    /// @brief Returns the in-server OIDC (OpenID Connect) verification settings, given by the ECF_OIDC_*
+    ///        environment variables.
+    ///
+    /// When an issuer (/ecflow/server/oidc/issuer) and a JWKS URI (/ecflow/server/oidc/jwks_uri) are both set,
+    /// the built-in HTTP(S) server verifies Bearer tokens itself. The audience is enforced only when set.
+    ///
+    /// @return The issuer; empty by default.
+    ///
+    const std::string& oidc_issuer() const { return oidc_issuer_; }
+    ///
+    /// @brief Returns the JWKS URI used to verify the signature of Bearer tokens.
+    ///
+    /// @return The JWKS URI; empty by default.
+    ///
+    const std::string& oidc_jwks_uri() const { return oidc_jwks_uri_; }
+    ///
+    /// @brief Returns the audience enforced on Bearer tokens.
+    ///
+    /// @return The audience; empty by default, i.e. the audience is not checked.
+    ///
+    const std::string& oidc_audience() const { return oidc_audience_; }
+    ///
+    /// @brief Returns the JWT claim used as the username.
+    ///
+    /// @return The claim name; `preferred_username` by default.
+    ///
+    const std::string& oidc_username_claim() const { return oidc_username_claim_; }
+    ///
+    /// @brief Returns the dotted JWT claim path to the roles array.
+    ///
+    /// @return The claim path; `realm_access.roles` by default.
+    ///
+    const std::string& oidc_roles_claim() const { return oidc_roles_claim_; }
+
     // const PasswdFile& passwd_file() const { return passwd_file_; }
     // const PasswdFile& passwd_custom_file() const { return passwd_custom_file_; }
 
@@ -442,6 +477,13 @@ private:
     mutable ecf::AuthenticationService authentication_service_;
     mutable ecf::AuthorisationService authorisation_service_;
     std::optional<ecf::Permissions> permissions_; // the server attribute of the configuration file, if any
+
+    // In-server OIDC (OpenID Connect) verification settings (see ECF_OIDC_* in Environment.hpp)
+    std::string oidc_issuer_;
+    std::string oidc_jwks_uri_;
+    std::string oidc_audience_;
+    std::string oidc_username_claim_{"preferred_username"};
+    std::string oidc_roles_claim_{"realm_access.roles"};
 
 #ifdef ECF_OPENSSL
     ecf::Openssl ssl_;

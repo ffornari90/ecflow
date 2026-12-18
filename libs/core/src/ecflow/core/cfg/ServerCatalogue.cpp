@@ -497,6 +497,66 @@ std::vector<Setting> server_settings() {
                 std::nullopt,                          // env
                 std::nullopt                           // cli
             }),
+
+        // In-server OIDC (OpenID Connect) verification of HTTP(S) Bearer tokens. The issuer and the JWKS URI
+        // enable it: when both are set (via ECF_OIDC_ISSUER / ECF_OIDC_JWKS_URI), the built-in HTTP(S) server
+        // verifies the token itself, and no external edge is needed. The audience, when set, is enforced; the
+        // two claim names default to Keycloak's.
+        Setting(
+            Key::for_option("ecflow.server.oidc.issuer"),
+            Type::Text,
+            std::nullopt,
+            Names{
+                std::nullopt,                        // env_cfg
+                "/ecflow/server/oidc/issuer",        // ecf_cfg
+                "ECF_OIDC_ISSUER",                   // env
+                std::nullopt                         // cli
+            },
+            required),
+        Setting(
+            Key::for_option("ecflow.server.oidc.jwks_uri"),
+            Type::Text,
+            std::nullopt,
+            Names{
+                std::nullopt,                        // env_cfg
+                "/ecflow/server/oidc/jwks_uri",      // ecf_cfg
+                "ECF_OIDC_JWKS_URI",                 // env
+                std::nullopt                         // cli
+            },
+            required),
+        Setting(
+            Key::for_option("ecflow.server.oidc.audience"),
+            Type::Text,
+            std::nullopt,
+            Names{
+                std::nullopt,                        // env_cfg
+                "/ecflow/server/oidc/audience",      // ecf_cfg
+                "ECF_OIDC_AUDIENCE",                 // env
+                std::nullopt                         // cli
+            },
+            required),
+        Setting(
+            Key::for_option("ecflow.server.oidc.username_claim"),
+            Type::Text,
+            Value{std::string{"preferred_username"}},
+            Names{
+                std::nullopt,                        // env_cfg
+                "/ecflow/server/oidc/username_claim",// ecf_cfg
+                "ECF_OIDC_USERNAME_CLAIM",           // env
+                std::nullopt                         // cli
+            },
+            required),
+        Setting(
+            Key::for_option("ecflow.server.oidc.roles_claim"),
+            Type::Text,
+            Value{std::string{"realm_access.roles"}},
+            Names{
+                std::nullopt,                        // env_cfg
+                "/ecflow/server/oidc/roles_claim",   // ecf_cfg
+                "ECF_OIDC_ROLES_CLAIM",              // env
+                std::nullopt                         // cli
+            },
+            required),
     };
     // clang-format on
 }

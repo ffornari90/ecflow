@@ -489,6 +489,13 @@ void ServerEnvironment::resolve(const ecf::cfg::Configuration& configuration, st
     };
     auto text    = [&value](const char* name) { return std::get<std::string>(value(name)); };
     auto integer = [&value](const char* name) { return static_cast<int>(std::get<std::int64_t>(value(name))); };
+    // An option carrying text, or nothing when no origin sets it
+    auto text_option = [&configuration](const char* path) -> std::optional<std::string> {
+        if (const auto value = configuration.get(ecf::cfg::Key::for_option(path)); value) {
+            return std::get<std::string>(*value);
+        }
+        return std::nullopt;
+    };
 
     ecfHome_                 = text("ECF_HOME");
     serverPort_              = integer("ECF_PORT");
@@ -520,6 +527,21 @@ void ServerEnvironment::resolve(const ecf::cfg::Configuration& configuration, st
     limits_.request_size        = limit("ecflow.server.limits.request_size");
     limits_.permissions_entries = limit("ecflow.server.limits.permissions_entries");
     limits_.handles_per_user    = limit("ecflow.server.limits.handles_per_user");
+    if (const auto value = text_option("ecflow.server.oidc.issuer")) {
+        oidc_issuer_ = *value;
+    }
+    if (const auto value = text_option("ecflow.server.oidc.jwks_uri")) {
+        oidc_jwks_uri_ = *value;
+    }
+    if (const auto value = text_option("ecflow.server.oidc.audience")) {
+        oidc_audience_ = *value;
+    }
+    if (const auto value = text_option("ecflow.server.oidc.username_claim")) {
+        oidc_username_claim_ = *value;
+    }
+    if (const auto value = text_option("ecflow.server.oidc.roles_claim")) {
+        oidc_roles_claim_ = *value;
+    }
     if (option("ecflow.server.http")) {
         protocol_ = ecf::Protocol::Http;
     }

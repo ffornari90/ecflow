@@ -15,6 +15,7 @@
 #include "ecflow/core/Version.hpp"
 #include "ecflow/server/ListeningSocket.hpp"
 #include "ecflow/server/ServerEnvironment.hpp"
+#include "ecflow/service/auth/OidcVerifier.hpp"
 
 inline void log_error(char const* where, boost::beast::error_code ec) {
     using namespace ecf;
@@ -45,7 +46,8 @@ template <class Body, class Allocator>
 void handle_request(const boost::beast::http::request<Body, boost::beast::http::basic_fields<Allocator>>& request,
                     boost::beast::http::response<boost::beast::http::string_body>& response,
                     bool& is_terminate,
-                    BaseServer* server) {
+                    BaseServer* server,
+                    const ecf::service::auth::OidcVerifier* oidc) {
     using response_t = boost::beast::http::response<boost::beast::http::string_body>;
 
     // Returns a bad request response
@@ -60,9 +62,23 @@ void handle_request(const boost::beast::http::request<Body, boost::beast::http::
         return res;
     };
 
+    // Returns a 401 Unauthorized response, used when in-server OIDC verification rejects a Bearer token
+
+    auto const unauthorized = [&request](boost::beast::string_view why) {
+        response_t res{boost::beast::http::status::unauthorized, request.version()};
+        res.set(boost::beast::http::field::server, ecf::Version::full());
+        res.set(boost::beast::http::field::content_type, "text/plain");
+        res.set(boost::beast::http::field::www_authenticate, "Bearer");
+        res.keep_alive(request.keep_alive());
+        res.body() = std::string(why);
+        res.prepare_payload();
+        return res;
+    };
+
     // Handle only POST requests
     if (request.method() != boost::beast::http::verb::post) {
         response = bad_request("Unknown HTTP-method");
+        return;
     }
 
     ClientToServerRequest inbound_request;
@@ -82,9 +98,16 @@ void handle_request(const boost::beast::http::request<Body, boost::beast::http::
     {
         ecf::Identity identity = ecf::Identity::make_none();
 
-        // If possible, the Identify is retrieved from request header fields
+        // HTTP header names are case-insensitive (RFC 9110) and Beast keeps each name as it was received, so
+        // the Authorization header is looked up regardless of its case.
+        auto authorization = std::find_if(std::begin(request), std::end(request), [](auto& field) {
+            return boost::beast::iequals(field.name_string(), "Authorization");
+        });
+        const bool has_authorization = authorization != std::end(request);
+
+        // The identity may be carried by the X-Auth-Username / X-Auth-Password request headers (injected by
+        // a reverse proxy) or by the inbound command.
         bool identity_headers = false;
-        bool identity_secure  = false;
         std::string username;
         std::string password;
         {
@@ -105,27 +128,51 @@ void handle_request(const boost::beast::http::request<Body, boost::beast::http::
                 password         = std::string{found->value()};
             }
         }
-        {
-            auto found = std::find_if(std::begin(request), std::end(request), [](auto& field) {
-                return field.name_string() == "Authorization";
-            });
-            if (found != std::end(request)) {
-                identity_secure = true;
+
+        // An "Authorization: Bearer <token>" header is verified in-server (see below). Any other
+        // Authorization scheme is left to the pre-existing behaviour.
+        bool is_bearer = false;
+        std::string bearer_token;
+        if (has_authorization) {
+            const std::string header    = std::string{authorization->value()};
+            const auto scheme_separator = header.find(' ');
+            // The auth-scheme token is case-insensitive (RFC 9110)
+            if (scheme_separator != std::string::npos &&
+                boost::beast::iequals(header.substr(0, scheme_separator), "Bearer")) {
+                is_bearer    = true;
+                bearer_token = header.substr(scheme_separator + 1);
             }
         }
 
-        if (identity_secure && identity_headers) {
+        if (is_bearer) {
+            // Verify the OIDC access token in-server and take the username from the VERIFIED claims.
+            // Reject (401) when verification fails or when OIDC is not configured, and never fall
+            // through to the (forgeable) X-Auth-* request headers.
+            if (oidc == nullptr || !oidc->enabled()) {
+                response = unauthorized("Bearer token presented but in-server OIDC verification is not configured");
+                return;
+            }
+            const auto verified = oidc->verify(bearer_token);
+            if (!verified) {
+                response = unauthorized("Invalid, expired or untrusted OIDC token");
+                return;
+            }
+            LOG_DEBUG("HttpServer::handle_request",
+                      "Identity extracted from VERIFIED OIDC Bearer token (" << verified->username << ")");
+            identity = ecf::Identity::make_secure_user(verified->username);
+        }
+        else if (has_authorization && identity_headers) {
             LOG_DEBUG("HttpServer::handle_request", "Identity extracted from HTTP(s) request header (Authorisation)");
             identity = ecf::Identity::make_secure_user(username);
         }
         else if (identity_headers) {
-            LOG_DEBUG("HttpServer::handle_request", "Identity extracted from HTTP(s) request header (X-Auth-Username)");
+            LOG_DEBUG("HttpServer::handle_request",
+                      "Identity extracted from HTTP(s) request header (X-Auth-Username)");
             identity = ecf::Identity::make_user(username, password);
         }
         else {
             LOG_DEBUG("HttpServer::handle_request", "Identity extracted from inbound Command");
-            auto cmd = inbound_request.get_cmd();
-            identity = ecf::identify(cmd);
+            identity = ecf::identify(inbound_request.get_cmd());
         }
 
         LOG_DEBUG("HttpServer::handle_request", "Identity extracted is " << identity.as_string());
@@ -254,8 +301,30 @@ public:
 
         request_ = parser_->release();
 
+        // A throw while servicing the request must never escape into the asio completion handler: that
+        // would close the connection without any HTTP response, which a reverse proxy reports as a 502.
+        auto const internal_error = [this](const char* what) {
+            LOG(ecf::Log::ERR, "HttpSession::on_read: " << what);
+            response_ = {};
+            response_.version(request_.version());
+            response_.result(boost::beast::http::status::internal_server_error);
+            response_.set(boost::beast::http::field::server, ecf::Version::full());
+            response_.set(boost::beast::http::field::content_type, "text/plain");
+            response_.keep_alive(false);
+            response_.body() = "Internal server error";
+            response_.prepare_payload();
+        };
+
         // Handle actual request
-        handle_request(request_, response_, is_terminate_, owner_->server());
+        try {
+            handle_request(request_, response_, is_terminate_, owner_->server(), owner_->oidc_verifier());
+        }
+        catch (const std::exception& e) {
+            internal_error(e.what());
+        }
+        catch (...) {
+            internal_error("unknown exception");
+        }
 
         // Send the response
         send_response();
@@ -277,8 +346,17 @@ public:
             return log_error("HttpSession::on_write", ec);
         }
 
-        // Finish off the connection
-        do_close();
+        // Honour keep-alive: keep the connection open when the request and the response both allow it,
+        // and close it otherwise. Closing unconditionally broke the persistent-connection pools of
+        // reverse proxies placed in front of the server.
+        if (!response_.keep_alive()) {
+            return do_close();
+        }
+
+        // Reset for the next request on this connection
+        response_ = {};
+        request_  = {};
+        do_read();
     }
 
     void do_close() {
@@ -297,6 +375,21 @@ HttpServer::HttpServer(BaseServer* server, boost::asio::io_context& io, ServerEn
     : server_{server},
       io_{io},
       acceptor_{io} {
+    // Configure in-server OIDC Bearer-token verification from the server environment; the verifier is only
+    // enabled when both ECF_OIDC_ISSUER and ECF_OIDC_JWKS_URI are set.
+    {
+        ecf::service::auth::OidcVerifier::Config config;
+        config.issuer         = env.oidc_issuer();
+        config.jwks_uri       = env.oidc_jwks_uri();
+        config.audience       = env.oidc_audience();
+        config.username_claim = env.oidc_username_claim();
+        config.roles_claim    = env.oidc_roles_claim();
+        oidc_verifier_        = std::make_unique<ecf::service::auth::OidcVerifier>(std::move(config));
+        if (oidc_verifier_->enabled()) {
+            LOG(ecf::Log::MSG, "HttpServer: in-server OIDC verification enabled (issuer=" << env.oidc_issuer() << ")");
+        }
+    }
+
     // A port that cannot be listened on stops the server, as for the TCP/IP server
     ecf::open_listening_socket(acceptor_, boost::asio::ip::tcp::endpoint(env.tcp_protocol(), env.port()));
 
